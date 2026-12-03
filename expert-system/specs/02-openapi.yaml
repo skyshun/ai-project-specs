@@ -1,0 +1,1936 @@
+openapi: 3.0.3
+info:
+  title: 专家库管理系统 API 契约文档 (Expert System OpenAPI Contract)
+  description: |
+    专家库管理系统全系统统一 RESTful API 契约。
+    涵盖：
+    - 专家前台端 (Expert Portal)：认证安全、档案双版本填报、履职响应、公共元数据（4 大模块）
+    - 管理后台端 (Admin Portal)：管理认证、专家台账、审核中心、标签与专业分类、随机抽取引擎、履职打分、看板审计（7 大模块）
+    全局响应标准：统一为 JSON 结构 {"code": 200, "msg": "success", "data": ...}
+  version: 1.0.0
+servers:
+  - url: /
+    description: 默认服务器
+
+tags:
+  - name: Expert-Auth
+    description: 专家端 - 认证与安全模块
+  - name: Expert-Profile
+    description: 专家端 - 档案与双版本申报模块
+  - name: Expert-Task
+    description: 专家端 - 履职响应与抽中通知模块
+  - name: Expert-Meta
+    description: 专家端 - 公共字典与元数据模块
+  - name: Admin-Auth
+    description: 管理后台 - 认证与权限模块
+  - name: Admin-Expert
+    description: 管理后台 - 专家库台账管理模块
+  - name: Admin-Audit
+    description: 管理后台 - 专家审核中心模块
+  - name: Admin-Tag-Category
+    description: 管理后台 - 标签与专业分类管理模块
+  - name: Admin-Extract
+    description: 管理后台 - 考前随机抽取引擎模块 (核心)
+  - name: Admin-Duty-Score
+    description: 管理后台 - 履职登记与考核评分模块
+  - name: Admin-Dashboard-Audit
+    description: 管理后台 - 数据看板与全量审计日志模块
+
+paths:
+  # ============================================================================
+  # 专家端 (Expert Portal) 4 大模块
+  # ============================================================================
+
+  /api/expert/auth/send-code:
+    post:
+      tags: [Expert-Auth]
+      summary: 发送手机短信验证码
+      description: 向指定手机号发送短信验证码（用于专家注册、短信登录）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mobile, scene]
+              properties:
+                mobile:
+                  type: string
+                  example: "13812345678"
+                scene:
+                  type: string
+                  enum: [register, login, reset_pwd]
+                  example: "login"
+      responses:
+        '200':
+          description: 发送结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /api/expert/auth/register:
+    post:
+      tags: [Expert-Auth]
+      summary: 专家轻量实名注册建账（两步渐进式第一步）
+      description: 专家实名建账，执行大陆 11 位手机号校验、18 位身份证国标 GB 11643-1999 (MOD 11-2) 校验与唯一性防重；手机号与身份证号使用 AES-256 加密与 HMAC-SHA256 哈希落库；主档初始化为 unsubmitted（待完善资料）且不产生空白待审版本，建账成功后自动引导进入入驻信息填报向导。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, id_card, mobile, code, password]
+              properties:
+                name:
+                  type: string
+                  example: "张专家"
+                id_card:
+                  type: string
+                  example: "11010119900307234X"
+                mobile:
+                  type: string
+                  example: "13812345678"
+                code:
+                  type: string
+                  example: "123456"
+                password:
+                  type: string
+                  example: "Password123"
+      responses:
+        '200':
+          description: 注册成功返回登录凭证
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokenResponse'
+
+  /api/expert/auth/reset-password:
+    post:
+      tags: [Expert-Auth]
+      summary: 专家通过短信验证码重置登录密码
+      description: 校验 reset_pwd 场景短信验证码后更新密码哈希，自动解除登录锁定并吊销历史存量 Token。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mobile, code, new_password]
+              properties:
+                mobile:
+                  type: string
+                  example: "13812345678"
+                code:
+                  type: string
+                  example: "123456"
+                new_password:
+                  type: string
+                  example: "NewPass123"
+      responses:
+        '200':
+          description: 密码重置结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /api/expert/auth/login:
+    post:
+      tags: [Expert-Auth]
+      summary: 专家双通道登录 (密码 / 验证码)
+      description: 支持密码或短信验证码登录。连续登录失败 5 次自动锁定 30 分钟。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mobile, login_type]
+              properties:
+                mobile:
+                  type: string
+                  example: "13812345678"
+                login_type:
+                  type: string
+                  enum: [password, code]
+                  example: "password"
+                password:
+                  type: string
+                  example: "Password123"
+                code:
+                  type: string
+                  example: "123456"
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokenResponse'
+
+  /api/expert/auth/logout:
+    post:
+      tags: [Expert-Auth]
+      security:
+        - ExpertBearerAuth: []
+      summary: 专家退出登录
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /api/expert/auth/change-password:
+    post:
+      tags: [Expert-Auth]
+      security:
+        - ExpertBearerAuth: []
+      summary: 专家登录态修改登录密码
+      description: 校验原密码后更新新密码，同事务写入 op_log，吊销历史旧 Token 并签发新 Token。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [old_password, new_password]
+              properties:
+                old_password: { type: string, example: "OldPass123" }
+                new_password: { type: string, example: "NewPass456" }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokenResponse'
+
+  /api/expert/auth/me:
+    get:
+      tags: [Expert-Auth]
+      security:
+        - ExpertBearerAuth: []
+      summary: 获取当前专家账号信息与主档状态
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    $ref: '#/components/schemas/ExpertAccountInfo'
+
+  /api/expert/profile/current:
+    get:
+      tags: [Expert-Profile]
+      security:
+        - ExpertBearerAuth: []
+      summary: 查看当前生效版个人档案
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    $ref: '#/components/schemas/ExpertProfileDetail'
+
+  /api/expert/profile/pending:
+    get:
+      tags: [Expert-Profile]
+      security:
+        - ExpertBearerAuth: []
+      summary: 查看在途待审版本与字段级 Diff 对比
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    $ref: '#/components/schemas/ExpertVersionDetail'
+
+  /api/expert/profile/submit:
+    post:
+      tags: [Expert-Profile]
+      security:
+        - ExpertBearerAuth: []
+      summary: 提交个人档案修改（双版本流转：写入 pending 版，绝不覆盖主档生效版）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExpertProfileSubmitRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /api/expert/profile/upload-cert:
+    post:
+      tags: [Expert-Profile]
+      security:
+        - ExpertBearerAuth: []
+      summary: 上传执业资格证书附件
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "上传成功" }
+                  data:
+                    type: object
+                    properties:
+                      name: { type: string }
+                      url: { type: string }
+                      size: { type: integer }
+
+  /api/expert/notices/tasks:
+    get:
+      tags: [Expert-Task]
+      security:
+        - ExpertBearerAuth: []
+      summary: 专家查看被抽中参与的考试任务通知与详情
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ExpertTaskItem'
+
+  /api/expert/tasks/{task_id}/respond:
+    post:
+      tags: [Expert-Task]
+      security:
+        - ExpertBearerAuth: []
+      summary: 专家履职反馈（确认参加 / 申请请假）
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [duty_status]
+              properties:
+                duty_status:
+                  type: string
+                  enum: [confirmed, leave]
+                duty_remark:
+                  type: string
+                  example: "因出差冲突申请请假"
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /api/expert/notices:
+    get:
+      tags: [Expert-Task]
+      security:
+        - ExpertBearerAuth: []
+      summary: 专家站内信通知列表
+      parameters:
+        - name: is_read
+          in: query
+          schema: { type: integer, enum: [0, 1] }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NoticeItem'
+
+  /api/expert/notices/{notice_id}/read:
+    post:
+      tags: [Expert-Task]
+      security:
+        - ExpertBearerAuth: []
+      summary: 标记站内信已读
+      parameters:
+        - name: notice_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /api/expert/notices/read-all:
+    post:
+      tags: [Expert-Task]
+      security:
+        - ExpertBearerAuth: []
+      summary: 一键标记当前专家全部站内信已读
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    type: object
+                    properties:
+                      updated_count: { type: integer, example: 3 }
+
+  /api/expert/scores:
+    get:
+      tags: [Expert-Task]
+      security:
+        - ExpertBearerAuth: []
+      summary: 专家个人历史考核评分及评语脱敏档案
+      description: 遵循 C-09 脱敏规则：展示专家本人历次任务总分、四维得分与评语，后台打分经办人统一匿名展示为“考务评价组”。
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    type: object
+                    properties:
+                      summary:
+                        type: object
+                        properties:
+                          avg_score: { type: number, example: 92.5 }
+                          total_task_count: { type: integer, example: 4 }
+                          highest_score: { type: number, example: 96.0 }
+                          latest_score: { type: number, nullable: true, example: 94.0 }
+                      list:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ScoreHistoryItem'
+
+  /api/expert/meta/dicts:
+    get:
+      tags: [Expert-Meta]
+      summary: 获取全量基础字典（政治面貌、学历、职称、考试类型等）
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    type: object
+                    additionalProperties:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/DictItem'
+
+  /api/expert/meta/major-categories:
+    get:
+      tags: [Expert-Meta]
+      summary: 获取专业分类树
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CategoryTreeNode'
+
+  /api/expert/meta/regions:
+    get:
+      tags: [Expert-Meta]
+      summary: 获取行政区划多级树（基于 n_region 表）
+      description: 返回省-市-区三级行政区划树及规范化全路径 full_name（如“江西省 / 南昌市 / 东湖区”），用于专家填报所在地区级联选择。
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RegionTreeNode'
+
+  # ============================================================================
+  # 管理后台端 (Admin Portal) 7 大模块
+  # ============================================================================
+
+  /admin/auth/login:
+    post:
+      tags: [Admin-Auth]
+      summary: 管理人员登录
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, example: "admin" }
+                password: { type: string, example: "123456" }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminLoginResponse'
+
+  /admin/auth/info:
+    get:
+      tags: [Admin-Auth]
+      security:
+        - AdminBearerAuth: []
+      summary: 获取当前操作员角色与基础信息
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    type: object
+                    properties:
+                      id: { type: integer }
+                      username: { type: string }
+                      nickname: { type: string }
+                      role_code: { type: string, enum: [super_admin, auditor, operator] }
+                      roles: { type: array, items: { type: string } }
+
+  /admin/auth/menus:
+    get:
+      tags: [Admin-Auth]
+      security:
+        - AdminBearerAuth: []
+      summary: 动态拉取当前管理员授权的菜单树
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    type: array
+                    items: { type: object }
+
+  /admin/auth/logout:
+    post:
+      tags: [Admin-Auth]
+      security:
+        - AdminBearerAuth: []
+      summary: 管理员退出登录
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /admin/expert/list:
+    post:
+      tags: [Admin-Expert]
+      security:
+        - AdminBearerAuth: []
+      summary: 专家库列表检索 (多条件组合/分页/脱敏)
+      description: 严格仅读取 n_expert 生效版数据。身份证号脱敏展示后 4 位，手机号脱敏掩码展示。
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                page: { type: integer, default: 1 }
+                limit: { type: integer, default: 10 }
+                name: { type: string }
+                work_unit: { type: string }
+                major_category_id: { type: integer }
+                status: { type: string }
+                tag_ids: { type: array, items: { type: integer } }
+                min_score: { type: number }
+                max_score: { type: number }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpertListResponse'
+
+  /admin/expert/{expert_id}/detail:
+    get:
+      tags: [Admin-Expert]
+      security:
+        - AdminBearerAuth: []
+      summary: 专家档案全景详情 (生效主档 + 标签 + 回避明细 + 历史任务)
+      parameters:
+        - name: expert_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    $ref: '#/components/schemas/ExpertFullDetail'
+
+  /admin/expert/import:
+    post:
+      tags: [Admin-Expert]
+      security:
+        - AdminBearerAuth: []
+      summary: 批量导入专家 Excel (24列模板、部分成功+错误明细)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string }
+                  data:
+                    type: object
+                    properties:
+                      total: { type: integer }
+                      success_count: { type: integer }
+                      fail_count: { type: integer }
+                      error_excel_url: { type: string }
+
+  /admin/expert/import/template:
+    get:
+      tags: [Admin-Expert]
+      security:
+        - AdminBearerAuth: []
+      summary: 下载 24 列标准专家导入 Excel 模板
+      responses:
+        '200':
+          description: 返回 Excel 二进制流
+
+  /admin/expert/export:
+    post:
+      tags: [Admin-Expert]
+      security:
+        - AdminBearerAuth: []
+      summary: 专家台账批量导出 Excel
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expert_ids: { type: array, items: { type: integer } }
+      responses:
+        '200':
+          description: 返回 Excel 二进制流
+
+  /admin/expert/{expert_id}/status:
+    post:
+      tags: [Admin-Expert]
+      security:
+        - AdminBearerAuth: []
+      summary: 手动变更专家状态 (暂停抽取/恢复/拉黑/移出，强废 Token 并记 op_log)
+      parameters:
+        - name: expert_id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target_status, reason]
+              properties:
+                target_status:
+                  type: string
+                  enum: [normal, suspended, blacklisted, removed]
+                reason:
+                  type: string
+                  example: "因严重违规拉入黑名单"
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /admin/audit/list:
+    post:
+      tags: [Admin-Audit]
+      security:
+        - AdminBearerAuth: []
+      summary: 待审核列表 (含回避变更置顶排序 has_avoidance_change)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                page: { type: integer, default: 1 }
+                limit: { type: integer, default: 10 }
+                audit_status: { type: string, default: "pending" }
+                has_avoidance_change: { type: integer }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditVersionListResponse'
+
+  /admin/audit/{version_id}/diff:
+    get:
+      tags: [Admin-Audit]
+      security:
+        - AdminBearerAuth: []
+      summary: 同屏双版本字段级高亮 Diff 渲染数据
+      parameters:
+        - name: version_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    $ref: '#/components/schemas/VersionDiffDetail'
+
+  /admin/audit/{version_id}/approve:
+    post:
+      tags: [Admin-Audit]
+      security:
+        - AdminBearerAuth: []
+      summary: 审核通过 (事务内覆写主档 + 写入 op_log + 发送通过通知)
+      parameters:
+        - name: version_id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                audit_opinion: { type: string, example: "材料齐全，审核通过" }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /admin/audit/{version_id}/reject:
+    post:
+      tags: [Admin-Audit]
+      security:
+        - AdminBearerAuth: []
+      summary: 审核驳回 (填写驳回原因 + 写入 op_log + 发送短信/站内信)
+      parameters:
+        - name: version_id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [audit_opinion]
+              properties:
+                audit_opinion: { type: string, example: "执业资格证书附件模糊，请重新上传" }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /admin/tag/list:
+    post:
+      tags: [Admin-Tag-Category]
+      security:
+        - AdminBearerAuth: []
+      summary: 标签字典维护列表
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/TagItem' }
+
+  /admin/tag/save:
+    post:
+      tags: [Admin-Tag-Category]
+      security:
+        - AdminBearerAuth: []
+      summary: 新增或修改标签
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tag_name]
+              properties:
+                tag_id: { type: integer }
+                tag_name: { type: string }
+                sort_order: { type: integer }
+                status: { type: integer }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /admin/tag/delete:
+    post:
+      tags: [Admin-Tag-Category]
+      security:
+        - AdminBearerAuth: []
+      summary: 删除标签 (系统内置标签禁止删除)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tag_id]
+              properties:
+                tag_id: { type: integer }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /admin/tag/batch-bind:
+    post:
+      tags: [Admin-Tag-Category]
+      security:
+        - AdminBearerAuth: []
+      summary: 专家批量绑定/解绑标签
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expert_ids, tag_ids]
+              properties:
+                expert_ids: { type: array, items: { type: integer } }
+                tag_ids: { type: array, items: { type: integer } }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /admin/major-category/tree:
+    get:
+      tags: [Admin-Tag-Category]
+      security:
+        - AdminBearerAuth: []
+      summary: 获取专业分类树形列表
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/CategoryTreeNode' }
+
+  /admin/major-category/save:
+    post:
+      tags: [Admin-Tag-Category]
+      security:
+        - AdminBearerAuth: []
+      summary: 新增或编辑专业分类节点
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dict_name, dict_code]
+              properties:
+                dict_id: { type: integer }
+                parent_id: { type: integer, default: 0 }
+                dict_code: { type: string }
+                dict_name: { type: string }
+                sort_order: { type: integer }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /admin/major-category/delete:
+    post:
+      tags: [Admin-Tag-Category]
+      security:
+        - AdminBearerAuth: []
+      summary: 删除专业分类节点
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dict_id]
+              properties:
+                dict_id: { type: integer }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /admin/project/list:
+    post:
+      tags: [Admin-Extract]
+      security:
+        - AdminBearerAuth: []
+      summary: 考试项目列表检索
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                page: { type: integer, default: 1 }
+                limit: { type: integer, default: 10 }
+                project_name: { type: string }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectListResponse'
+
+  /admin/project/save:
+    post:
+      tags: [Admin-Extract]
+      security:
+        - AdminBearerAuth: []
+      summary: 新增或修改考试项目
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project_name, exam_time, exam_type]
+              properties:
+                project_id: { type: integer }
+                project_name: { type: string }
+                exam_time: { type: string, format: date-time }
+                exam_type: { type: string }
+                remark: { type: string }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /admin/extract/candidate-count:
+    post:
+      tags: [Admin-Extract]
+      security:
+        - AdminBearerAuth: []
+      summary: 抽取向导 Step 1-2：回避硬过滤与疑似告警计算候选池人数
+      description: |
+        执行双入口回避过滤：
+        1. 自动剔除专家：自身单位/回避单位属于被考单位、身份证哈希精准匹配被考人、回避人员匹配；
+        2. 疑似提示名单：生成 warning_list（模糊单位包含、同名不同单位）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExtractFilterParams'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    type: object
+                    properties:
+                      candidate_pool_size: { type: integer, example: 85 }
+                      warning_list:
+                        type: array
+                        items: { $ref: '#/components/schemas/AvoidanceWarningItem' }
+
+  /admin/extract/draw:
+    post:
+      tags: [Admin-Extract]
+      security:
+        - AdminBearerAuth: []
+      summary: 抽取向导 Step 3：确定性伪随机抽取 (生成主选与候补)
+      description: |
+        前置校验候选池 K >= N + M。
+        生成唯一 random_seed，使用确定性伪随机算法洗牌，一次性生成主选 N 名与候补 M 名，状态写入 pending_review。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExtractDrawRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "抽取成功" }
+                  data:
+                    $ref: '#/components/schemas/ExtractTaskResult'
+
+  /admin/extract/{task_id}/eliminate:
+    post:
+      tags: [Admin-Extract]
+      security:
+        - AdminBearerAuth: []
+      summary: 抽取向导 Step 4：复核人工剔除，在事务中触发候补顺延顶替
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [item_id, eliminate_reason]
+              properties:
+                item_id: { type: integer }
+                eliminate_reason: { type: string, example: "核实该专家与考生存在亲属利害关系" }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "剔除成功，已自动按顺延次序顺延候补专家" }
+                  data:
+                    type: object
+                    properties:
+                      eliminated_item_id: { type: integer }
+                      replaced_by_item_id: { type: integer }
+                      new_active_expert_name: { type: string }
+
+  /admin/extract/{task_id}/supplement:
+    post:
+      tags: [Admin-Extract]
+      security:
+        - AdminBearerAuth: []
+      summary: 候补耗尽追加补抽
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [supplement_count]
+              properties:
+                supplement_count: { type: integer, example: 2 }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /admin/extract/{task_id}/archive:
+    post:
+      tags: [Admin-Extract]
+      security:
+        - AdminBearerAuth: []
+      summary: 抽取任务归档锁定 (生成回执编号 ZJKC-YYYYMMDD-task_id，归档后禁止修改删除)
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "归档锁定成功" }
+                  data:
+                    type: object
+                    properties:
+                      task_id: { type: integer }
+                      receipt_no: { type: string, example: "ZJKC-20261119-1001" }
+
+  /admin/extract/{task_id}/receipt:
+    get:
+      tags: [Admin-Extract]
+      security:
+        - AdminBearerAuth: []
+      summary: 查看抽取任务回执单快照或导出 PDF
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema: { type: integer }
+        - name: export_pdf
+          in: query
+          schema: { type: integer, enum: [0, 1] }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    $ref: '#/components/schemas/ReceiptSnapshotData'
+
+  /admin/extract/{task_id}/send-notices:
+    post:
+      tags: [Admin-Extract]
+      security:
+        - AdminBearerAuth: []
+      summary: 一键向已归档任务主选专家下发短信/站内信通知
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /admin/duty/items:
+    post:
+      tags: [Admin-Duty-Score]
+      security:
+        - AdminBearerAuth: []
+      summary: 获取已归档任务的被抽取专家履职联系结果列表
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [task_id]
+              properties:
+                task_id: { type: integer }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ExtractItemDetail' }
+
+  /admin/duty/register:
+    post:
+      tags: [Admin-Duty-Score]
+      security:
+        - AdminBearerAuth: []
+      summary: 登记专家履职联系结果 (已确认/请假/失联，登记“请假”触发自动顺延事务)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [item_id, duty_status]
+              properties:
+                item_id: { type: integer }
+                duty_status:
+                  type: string
+                  enum: [confirmed, leave, unreachable]
+                duty_remark: { type: string }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /admin/score/submit:
+    post:
+      tags: [Admin-Duty-Score]
+      security:
+        - AdminBearerAuth: []
+      summary: 专家四维打分录入 (权重校验=100%，只增不改，自动重算均分，连续3次差评触发暂停)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmitRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseBase'
+
+  /admin/score/history:
+    get:
+      tags: [Admin-Duty-Score]
+      security:
+        - AdminBearerAuth: []
+      summary: 专家历史评分档案查询
+      parameters:
+        - name: expert_id
+          in: query
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ScoreHistoryItem' }
+
+  /admin/dashboard/stats:
+    get:
+      tags: [Admin-Dashboard-Audit]
+      security:
+        - AdminBearerAuth: []
+      summary: 数据看板 6 大统计指标聚合与图表数据
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  msg: { type: string, example: "success" }
+                  data:
+                    $ref: '#/components/schemas/DashboardStatsData'
+
+  /admin/op-log/list:
+    post:
+      tags: [Admin-Dashboard-Audit]
+      security:
+        - AdminBearerAuth: []
+      summary: 全量操作审计日志检索 (只增不改，不可篡改审计凭据)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                page: { type: integer, default: 1 }
+                limit: { type: integer, default: 10 }
+                module: { type: string }
+                action: { type: string }
+                operator_name: { type: string }
+                target_type: { type: string }
+                target_id: { type: string }
+                start_time: { type: string, format: date-time }
+                end_time: { type: string, format: date-time }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpLogListResponse'
+
+  /admin/report/export:
+    post:
+      tags: [Admin-Dashboard-Audit]
+      security:
+        - AdminBearerAuth: []
+      summary: 统计报表综合导出
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [report_type]
+              properties:
+                report_type:
+                  type: string
+                  enum: [expert_roster, extract_records, score_records]
+      responses:
+        '200':
+          description: 返回 Excel 二进制流
+
+# ============================================================================
+# 通用组件与数据模型定义 (Components & Schemas)
+# ============================================================================
+components:
+  securitySchemes:
+    AdminBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 管理后台 JWT 认证 (可在 Header: Authorization: Bearer <token> 或 Cookie: usertoken 中传递)
+    ExpertBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 专家前台端 JWT 认证 (可在 Header: Authorization: Bearer <token> 或 Cookie: expert_token 中传递)
+
+  schemas:
+    ApiResponseBase:
+      type: object
+      required: [code, msg]
+      properties:
+        code:
+          type: integer
+          example: 200
+        msg:
+          type: string
+          example: "success"
+        data:
+          type: object
+          example: {}
+
+    AuthTokenResponse:
+      type: object
+      properties:
+        code: { type: integer, example: 200 }
+        msg: { type: string, example: "success" }
+        data:
+          type: object
+          properties:
+            token: { type: string }
+            token_type: { type: string, example: "Bearer" }
+            expires_in: { type: integer, example: 604800 }
+            account:
+              type: object
+              properties:
+                account_id: { type: integer }
+                username: { type: string }
+                real_name: { type: string }
+                role_code: { type: string, example: "expert" }
+                expert_id: { type: integer }
+                expert_status:
+                  type: string
+                  enum: [unsubmitted, pending_audit, normal, rejected, suspended, blacklisted, removed]
+                  example: "unsubmitted"
+                has_pending_version: { type: integer, example: 0 }
+                mobile_mask: { type: string, example: "138****5678" }
+                id_card_last4: { type: string, example: "234X" }
+
+    AdminLoginResponse:
+      type: object
+      properties:
+        code: { type: integer, example: 200 }
+        msg: { type: string, example: "登录成功" }
+        data:
+          type: object
+          properties:
+            token: { type: string }
+            user:
+              type: object
+              properties:
+                id: { type: integer }
+                username: { type: string }
+                nickname: { type: string }
+                role_code: { type: string, enum: [super_admin, auditor, operator] }
+
+    ExpertAccountInfo:
+      type: object
+      properties:
+        account_id: { type: integer }
+        username: { type: string }
+        real_name: { type: string }
+        role_code: { type: string, example: "expert" }
+        expert_id: { type: integer }
+        status: { type: integer, example: 1 }
+        expert_status:
+          type: string
+          enum: [unsubmitted, pending_audit, normal, rejected, suspended, blacklisted, removed]
+          example: "normal"
+        has_pending_version: { type: integer, example: 0 }
+        current_version_no: { type: integer, example: 1 }
+        mobile_mask: { type: string, example: "138****5678" }
+        id_card_last4: { type: string, example: "234X" }
+
+    ExpertProfileDetail:
+      type: object
+      properties:
+        expert_id: { type: integer }
+        name: { type: string }
+        gender: { type: integer, enum: [1, 2] }
+        id_card_last4: { type: string, example: "2345" }
+        mobile_mask: { type: string, example: "138****5678" }
+        birth_date: { type: string, format: date }
+        nation: { type: string, example: "汉族" }
+        political_code: { type: string }
+        education_code: { type: string }
+        graduate_school: { type: string }
+        studied_major: { type: string }
+        work_start_date: { type: string, format: date }
+        work_unit: { type: string }
+        duty: { type: string }
+        title_code: { type: string }
+        major_category_id: { type: integer }
+        engaged_major: { type: string }
+        research_direction: { type: string }
+        qualification_cert: { type: string }
+        cert_attachments:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              url: { type: string }
+              size: { type: integer }
+        target_post: { type: string }
+        allowed_exam_types: { type: string }
+        region: { type: string }
+        accept_business_trip: { type: integer, enum: [0, 1] }
+        free_time_desc: { type: string }
+        resume: { type: string }
+        achievements: { type: string }
+        status:
+          type: string
+          enum: [pending_audit, normal, rejected, suspended, blacklisted, removed]
+        avg_score: { type: number, example: 92.5 }
+        total_task_count: { type: integer, example: 5 }
+        avoidances:
+          type: array
+          items:
+            type: object
+            properties:
+              avoid_id: { type: integer }
+              avoid_type: { type: string, enum: [unit, person] }
+              target_name: { type: string }
+              target_id_card_last4: { type: string }
+              target_id_card_hash: { type: string }
+              has_id_card: { type: boolean }
+              target_unit: { type: string }
+        tags:
+          type: array
+          items: { $ref: '#/components/schemas/TagItem' }
+        has_pending_version: { type: integer, example: 0 }
+        current_version_no: { type: integer, example: 1 }
+        latest_rejected_version:
+          type: object
+          nullable: true
+          description: 最近一次审核驳回记录与快照（用于驳回原因高亮与表单自动回填重提）
+          properties:
+            version_id: { type: integer }
+            version_no: { type: integer }
+            submit_type: { type: string }
+            audit_opinion: { type: string }
+            submit_time: { type: string, format: date-time }
+            audit_time: { type: string, format: date-time }
+            snapshot: { type: object }
+
+    ExpertVersionDetail:
+      type: object
+      properties:
+        version_id: { type: integer }
+        expert_id: { type: integer }
+        version_no: { type: integer }
+        submit_type: { type: string }
+        audit_status: { type: string, enum: [pending, approved, rejected] }
+        has_avoidance_change: { type: integer }
+        diff_json:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              label: { type: string }
+              old_val: { type: string }
+              new_val: { type: string }
+        audit_opinion: { type: string }
+        submit_time: { type: string, format: date-time }
+
+    ExpertProfileSubmitRequest:
+      type: object
+      required: [name, gender, birth_date, work_unit, major_category_id, engaged_major]
+      properties:
+        name: { type: string }
+        gender: { type: integer, enum: [1, 2] }
+        birth_date: { type: string, format: date }
+        nation: { type: string }
+        political_code: { type: string }
+        education_code: { type: string }
+        graduate_school: { type: string }
+        studied_major: { type: string }
+        work_start_date: { type: string, format: date }
+        work_unit: { type: string }
+        duty: { type: string }
+        title_code: { type: string }
+        major_category_id: { type: integer }
+        engaged_major: { type: string }
+        research_direction: { type: string }
+        qualification_cert: { type: string }
+        cert_attachments: { type: array, items: { type: object } }
+        target_post: { type: string }
+        allowed_exam_types: { type: string }
+        region: { type: string }
+        accept_business_trip: { type: integer }
+        free_time_desc: { type: string }
+        resume: { type: string }
+        achievements: { type: string }
+        avoidances:
+          type: array
+          items:
+            type: object
+            required: [avoid_type, target_name]
+            properties:
+              avoid_type: { type: string, enum: [unit, person] }
+              target_name: { type: string }
+              target_id_card: { type: string }
+              target_unit: { type: string }
+
+    ExpertTaskItem:
+      type: object
+      properties:
+        item_id: { type: integer }
+        task_id: { type: integer }
+        project_id: { type: integer }
+        receipt_no: { type: string }
+        project_name: { type: string }
+        exam_time: { type: string, format: date-time }
+        exam_type: { type: string }
+        purpose: { type: string }
+        task_status: { type: string }
+        pool_type: { type: string, enum: [main, backup] }
+        is_active_main: { type: integer }
+        is_eliminated: { type: integer }
+        eliminate_stage: { type: string }
+        eliminate_reason: { type: string }
+        duty_status: { type: string, enum: [unconfirmed, confirmed, leave, unreachable] }
+        duty_remark: { type: string }
+        duty_update_time: { type: string, nullable: true }
+        can_respond: { type: boolean }
+        has_score: { type: boolean }
+        total_score: { type: number, nullable: true }
+
+    NoticeItem:
+      type: object
+      properties:
+        notice_id: { type: integer }
+        channel: { type: string, enum: [site, sms] }
+        biz_type: { type: string }
+        title: { type: string }
+        content: { type: string }
+        is_read: { type: integer }
+        create_time: { type: string, format: date-time }
+
+    DictItem:
+      type: object
+      properties:
+        dict_id: { type: integer }
+        dict_type: { type: string }
+        dict_code: { type: string }
+        dict_name: { type: string }
+        sort_order: { type: integer }
+
+    CategoryTreeNode:
+      type: object
+      properties:
+        dict_id: { type: integer }
+        parent_id: { type: integer }
+        level: { type: integer }
+        dict_code: { type: string }
+        dict_name: { type: string }
+        children:
+          type: array
+          items: { $ref: '#/components/schemas/CategoryTreeNode' }
+
+    RegionTreeNode:
+      type: object
+      properties:
+        id: { type: integer }
+        pid: { type: integer }
+        name: { type: string }
+        full_name: { type: string, example: "江西省 / 南昌市 / 东湖区" }
+        children:
+          type: array
+          items: { $ref: '#/components/schemas/RegionTreeNode' }
+
+    TagItem:
+      type: object
+      properties:
+        tag_id: { type: integer }
+        tag_name: { type: string }
+        tag_type: { type: string, enum: [system, custom] }
+        status: { type: integer }
+
+    ExpertListResponse:
+      type: object
+      properties:
+        code: { type: integer, example: 200 }
+        msg: { type: string, example: "success" }
+        data:
+          type: object
+          properties:
+            total: { type: integer }
+            list:
+              type: array
+              items: { $ref: '#/components/schemas/ExpertProfileDetail' }
+
+    ExpertFullDetail:
+      allOf:
+        - $ref: '#/components/schemas/ExpertProfileDetail'
+        - type: object
+          properties:
+            history_tasks:
+              type: array
+              items: { type: object }
+            audit_history:
+              type: array
+              items: { type: object }
+
+    AuditVersionListResponse:
+      type: object
+      properties:
+        code: { type: integer, example: 200 }
+        msg: { type: string, example: "success" }
+        data:
+          type: object
+          properties:
+            total: { type: integer }
+            list:
+              type: array
+              items:
+                type: object
+                properties:
+                  version_id: { type: integer }
+                  expert_id: { type: integer }
+                  expert_name: { type: string }
+                  work_unit: { type: string }
+                  submit_type: { type: string }
+                  has_avoidance_change: { type: integer }
+                  audit_status: { type: string }
+                  submit_time: { type: string, format: date-time }
+
+    VersionDiffDetail:
+      type: object
+      properties:
+        version_id: { type: integer }
+        expert_id: { type: integer }
+        expert_name: { type: string }
+        has_avoidance_change: { type: integer }
+        diff_list:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              label: { type: string }
+              old_val: { type: string }
+              new_val: { type: string }
+        snapshot_json: { type: object }
+
+    ProjectListResponse:
+      type: object
+      properties:
+        code: { type: integer, example: 200 }
+        msg: { type: string, example: "success" }
+        data:
+          type: object
+          properties:
+            total: { type: integer }
+            list:
+              type: array
+              items:
+                type: object
+                properties:
+                  project_id: { type: integer }
+                  project_name: { type: string }
+                  exam_time: { type: string, format: date-time }
+                  exam_type: { type: string }
+
+    ExtractFilterParams:
+      type: object
+      required: [project_id, major_category_id]
+      properties:
+        project_id: { type: integer }
+        major_category_id: { type: integer }
+        title_code: { type: string }
+        region: { type: string }
+        tag_ids: { type: array, items: { type: integer } }
+        high_score_priority: { type: integer, enum: [0, 1] }
+        high_score_threshold: { type: number, default: 90.0 }
+        task_avoid_units:
+          type: array
+          items: { type: string }
+        task_avoid_persons:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              id_card: { type: string }
+              unit: { type: string }
+
+    AvoidanceWarningItem:
+      type: object
+      properties:
+        expert_id: { type: integer }
+        expert_name: { type: string }
+        warning_type: { type: string, enum: [unit_fuzzy, person_same_name] }
+        warning_message: { type: string }
+
+    ExtractDrawRequest:
+      allOf:
+        - $ref: '#/components/schemas/ExtractFilterParams'
+        - type: object
+          required: [main_count, backup_count]
+          properties:
+            purpose: { type: string }
+            main_count: { type: integer, example: 5 }
+            backup_count: { type: integer, example: 3 }
+
+    ExtractTaskResult:
+      type: object
+      properties:
+        task_id: { type: integer }
+        project_id: { type: integer }
+        random_seed: { type: string }
+        task_status: { type: string, example: "pending_review" }
+        candidate_pool_size: { type: integer }
+        main_list:
+          type: array
+          items: { $ref: '#/components/schemas/ExtractItemDetail' }
+        backup_list:
+          type: array
+          items: { $ref: '#/components/schemas/ExtractItemDetail' }
+
+    ExtractItemDetail:
+      type: object
+      properties:
+        item_id: { type: integer }
+        task_id: { type: integer }
+        expert_id: { type: integer }
+        expert_name: { type: string }
+        work_unit: { type: string }
+        duty: { type: string }
+        title_name: { type: string }
+        pool_type: { type: string, enum: [main, backup] }
+        sort_order: { type: integer }
+        is_active_main: { type: integer }
+        is_eliminated: { type: integer }
+        eliminate_reason: { type: string }
+        replaced_by_item_id: { type: integer }
+        duty_status: { type: string }
+
+    ReceiptSnapshotData:
+      type: object
+      properties:
+        task_id: { type: integer }
+        receipt_no: { type: string }
+        project_name: { type: string }
+        exam_time: { type: string }
+        archive_time: { type: string }
+        random_seed: { type: string }
+        security_hash: { type: string }
+        main_experts: { type: array, items: { type: object } }
+        backup_experts: { type: array, items: { type: object } }
+
+    ScoreSubmitRequest:
+      type: object
+      required: [task_id, expert_id, dimension_scores]
+      properties:
+        task_id: { type: integer }
+        expert_id: { type: integer }
+        dimension_scores:
+          type: array
+          items:
+            type: object
+            required: [code, name, weight, score]
+            properties:
+              code: { type: string }
+              name: { type: string }
+              weight: { type: number, example: 0.3 }
+              score: { type: number, example: 95.0 }
+        comment: { type: string, example: "表现优秀，专业知识扎实" }
+
+    ScoreHistoryItem:
+      type: object
+      properties:
+        score_id: { type: integer }
+        project_name: { type: string }
+        exam_time: { type: string }
+        total_score: { type: number }
+        dimension_scores: { type: array, items: { type: object } }
+        comment: { type: string }
+        scorer_name: { type: string }
+        create_time: { type: string, format: date-time }
+
+    DashboardStatsData:
+      type: object
+      properties:
+        total_experts: { type: integer }
+        active_experts: { type: integer }
+        pending_audit_count: { type: integer }
+        total_extract_tasks: { type: integer }
+        avg_satisfaction_score: { type: number }
+        category_distribution: { type: array, items: { type: object } }
+
+    OpLogListResponse:
+      type: object
+      properties:
+        code: { type: integer, example: 200 }
+        msg: { type: string, example: "success" }
+        data:
+          type: object
+          properties:
+            total: { type: integer }
+            list:
+              type: array
+              items:
+                type: object
+                properties:
+                  log_id: { type: integer }
+                  account_id: { type: integer }
+                  operator_name: { type: string }
+                  role_code: { type: string }
+                  module: { type: string }
+                  action: { type: string }
+                  target_type: { type: string }
+                  target_id: { type: string }
+                  detail_json: { type: object }
+                  client_ip: { type: string }
+                  result_status: { type: integer }
+                  create_time: { type: string, format: date-time }

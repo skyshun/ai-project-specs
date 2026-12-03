@@ -1,0 +1,21 @@
+# Local environment & secret files
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# OS generated files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editor / IDE directories
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Logs & temporary files
+*.log
+*.tmp
+*.bak
